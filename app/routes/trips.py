@@ -1,6 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from .. import models, schemas, database
+from ..services import is_rider_valid, get_available_driver
+from ..models import TripStatus
+from datetime import datetime
+
 
 router = APIRouter(
     prefix="/trips",
@@ -16,15 +20,29 @@ def get_db():
 
 @router.post("/", response_model=schemas.TripResponse)
 def create_trip(trip: schemas.TripCreate, db: Session = Depends(get_db)):
+    #  Validate rider via Rider Service
+    if not is_rider_valid(trip.rider_id):
+        raise HTTPException(status_code=400, detail="Invalid rider_id")
+
+    #  Check available drivers via Driver Service
+    driver = get_available_driver()
+    if not driver:
+        raise HTTPException(status_code=400, detail="No active drivers available")
+
+    #  Create Trip with assigned driver
     db_trip = models.Trip(
         rider_id=trip.rider_id,
+        driver_id=driver.get("id"),
         pickup_location=trip.pickup_location,
-        dropoff_location=trip.dropoff_location
+        dropoff_location=trip.dropoff_location,
+        status=TripStatus.REQUESTED
     )
     db.add(db_trip)
     db.commit()
     db.refresh(db_trip)
+
     return db_trip
+
 
 @router.get("/{trip_id}", response_model=schemas.TripResponse)
 def get_trip(trip_id: int, db: Session = Depends(get_db)):
